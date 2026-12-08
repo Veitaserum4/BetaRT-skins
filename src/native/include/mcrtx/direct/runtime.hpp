@@ -123,6 +123,8 @@ private:
   // VR: this frame's sky camera, set again once the world camera gives the game's
   // rotation (the vanilla sky's draws carry it; the head's replaces it).
   bool m_skyPending = false;
+  float m_gameRotation[4][4] = {};
+  bool m_haveGameRotation = false;
   remixapi_CameraInfo m_skyInfo = {};
   remixapi_CameraTemporalEXT m_skyTemporal = {};
   float m_handScale = .5f; // the hand size (MCRTX_VR_HAND's last value), also the left arm's

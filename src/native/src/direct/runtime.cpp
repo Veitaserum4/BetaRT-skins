@@ -1096,8 +1096,31 @@ void Runtime::framePacket(const Bytes &bytes) {
       // VR: the world camera at the head; the sky turns with it.
       float game[4][4] = {};
       std::memcpy(game, info.view, sizeof(game));
-      if (m_vr.active() && (info.type == REMIXAPI_CAMERA_TYPE_WORLD || info.type == REMIXAPI_CAMERA_TYPE_SKY))
-        m_vr.composeView(info.view, info.type == REMIXAPI_CAMERA_TYPE_WORLD);
+      if (m_vr.active() && info.type == REMIXAPI_CAMERA_TYPE_WORLD) {
+        std::memcpy(m_gameRotation, game, sizeof(game));
+        m_haveGameRotation = true;
+      }
+      // The vanilla sky is drawn with the game camera's rotation G already applied
+      // (its camera is the identity), and G follows the right hand's aim: the head's
+      // view H then takes H * G^T, so the sky stays put in the world. G is the latest
+      // world camera's, whichever of the two cameras the frame sends first.
+      auto skyView = [&](float view[4][4]) {
+        float head[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+        m_vr.composeView(head, false);
+        for (int c = 0; c < 3; ++c)
+          for (int r = 0; r < 3; ++r) {
+            float sum = 0;
+            for (int k = 0; k < 3; ++k) sum += head[k][r] * m_gameRotation[k][c];
+            view[c][r] = sum;
+          }
+        for (int i = 0; i < 3; ++i) view[3][i] = view[i][3] = 0;
+        view[3][3] = 1;
+      };
+      if (m_vr.active() && info.type == REMIXAPI_CAMERA_TYPE_WORLD) m_vr.composeView(info.view, true);
+      if (m_vr.active() && info.type == REMIXAPI_CAMERA_TYPE_SKY) {
+        if (m_haveGameRotation) skyView(info.view);
+        else m_vr.composeView(info.view, false);
+      }
       check(m_api.SetupCamera(&info));
       if (m_vr.active() && info.type == REMIXAPI_CAMERA_TYPE_SKY) {
         m_skyInfo = info;
@@ -1106,19 +1129,8 @@ void Runtime::framePacket(const Bytes &bytes) {
         m_skyPending = true;
       }
       if (m_vr.active() && info.type == REMIXAPI_CAMERA_TYPE_WORLD && m_skyPending) {
-        // The vanilla sky is drawn with the game camera's rotation G already applied
-        // (its camera is the identity): the head's view H then takes H * G^T, so the
-        // sky stays put in the world as the head turns.
-        float head[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
-        m_vr.composeView(head, false);
-        for (int c = 0; c < 3; ++c)
-          for (int r = 0; r < 3; ++r) {
-            float sum = 0;
-            for (int k = 0; k < 3; ++k) sum += head[k][r] * game[k][c];
-            m_skyInfo.view[c][r] = sum;
-          }
-        for (int i = 0; i < 3; ++i) m_skyInfo.view[3][i] = m_skyInfo.view[i][3] = 0;
-        m_skyInfo.view[3][3] = 1;
+        // The sky came first: again with this frame's G.
+        skyView(m_skyInfo.view);
         m_skyInfo.pNext = &m_skyTemporal;
         check(m_api.SetupCamera(&m_skyInfo));
         m_skyPending = false;
